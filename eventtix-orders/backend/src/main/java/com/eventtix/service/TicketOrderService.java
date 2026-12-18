@@ -9,6 +9,7 @@ import com.eventtix.model.TicketType;
 import com.eventtix.repository.EventRepository;
 import com.eventtix.repository.TicketOrderRepository;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class TicketOrderService {
   public static final int MAX_TICKETS_PER_ORDER = 6;
+  private static final int MIN_DAYS_BEFORE_CANCELLATION = 3;
+  private static final int DEFAULT_PAGE = 1;
+  private static final int DEFAULT_PAGE_SIZE = 10;
+  private static final int MAX_PAGE_SIZE = 50;
   private static final List<OrderStatus> HOLDING_STATUSES = List.of(OrderStatus.PENDING, OrderStatus.PAID);
 
   private final TicketOrderRepository orderRepository;
@@ -50,7 +55,29 @@ public class TicketOrderService {
     return eventRepository.findAllByOrderByIdAsc();
   }
 
-  public Map<String, Object> listOrders(String statusFilter, int page, int size) {
+  private int parsePositiveInteger(String rawValue, int defaultValue, String fieldName) {
+    if (rawValue == null) {
+      return defaultValue;
+    }
+
+    try {
+      int value = Integer.parseInt(rawValue);
+      if (value < 1) {
+        throw new NumberFormatException();
+      }
+      return value;
+    } catch (NumberFormatException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " must be a positive integer");
+    }
+  }
+
+  public Map<String, Object> listOrders(String statusFilter, String ticketTypeFilter, String pageValue, String sizeValue) {
+    int page = parsePositiveInteger(pageValue, DEFAULT_PAGE, "page");
+    int size = parsePositiveInteger(sizeValue, DEFAULT_PAGE_SIZE, "size");
+    if (size > MAX_PAGE_SIZE) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "size must be between 1 and 50");
+    }
+
     OrderStatus status = null;
     if (statusFilter != null && !statusFilter.isEmpty()) {
       try {
@@ -60,26 +87,53 @@ public class TicketOrderService {
       }
     }
 
+    TicketType ticketType = null;
+    if (ticketTypeFilter != null && !ticketTypeFilter.isEmpty()) {
+      ticketType = parseTicketType(ticketTypeFilter);
+    }
+
     List<TicketOrder> orders = orderRepository.findAllByOrderByIdAsc();
     if (status != null) {
       final OrderStatus targetStatus = status;
       orders = orders.stream().filter(o -> o.getStatus() == targetStatus).toList();
     }
+    if (ticketType != null) {
+      final TicketType targetTicketType = ticketType;
+      orders = orders.stream().filter(o -> o.getTicketType() == targetTicketType).toList();
+    }
 
     int totalItems = orders.size();
-    int totalPages = totalItems / size;
-    int currentPage = Math.min(page, Math.max(totalPages, 1));
-    int fromIndex = (currentPage - 1) * size;
-    int toIndex = Math.min(fromIndex + size, totalItems);
-    List<TicketOrder> pageItems = orders.subList(fromIndex, toIndex);
+    int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / size);
+    long fromIndex = (long) (page - 1) * size;
+    List<TicketOrder> pageItems = fromIndex >= totalItems
+        ? List.of()
+        : orders.subList((int) fromIndex, (int) Math.min(fromIndex + size, totalItems));
 
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("orders", pageItems);
-    result.put("page", currentPage);
+    result.put("page", page);
     result.put("size", size);
     result.put("totalItems", totalItems);
     result.put("totalPages", totalPages);
     return result;
+  }
+
+  public TicketOrder cancelOrder(Long orderId) {
+    TicketOrder order = orderRepository.findById(orderId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Order not found"));
+    long daysUntilEvent = ChronoUnit.DAYS.between(getToday(), order.getEvent().getEventDate());
+    if (daysUntilEvent < MIN_DAYS_BEFORE_CANCELLATION) {
+      throw new ApiException(HttpStatus.CONFLICT, "Orders can only be cancelled at least 3 days before the event");
+    }
+
+    if (order.getStatus() == OrderStatus.PAID && order.getEvent().isRescheduled()) {
+      order.setRefundAmount(order.getFinalAmount());
+    } else if (order.getStatus() != OrderStatus.PENDING) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only pending orders can be cancelled");
+    }
+
+    order.setStatus(OrderStatus.CANCELLED);
+    return orderRepository.save(order);
   }
 
   /** Tickets held by PENDING and PAID orders of one event and one ticket type. */

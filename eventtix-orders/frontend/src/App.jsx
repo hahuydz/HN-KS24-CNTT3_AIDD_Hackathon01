@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createOrder, fetchEvents, fetchHealth, fetchOrders } from "./api/ordersApi";
+import { cancelOrder, createOrder, fetchEvents, fetchHealth, fetchOrders } from "./api/ordersApi";
 
 const INITIAL_FORM = {
   eventId: "1",
@@ -22,7 +22,7 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [paging, setPaging] = useState({ page: 1, totalPages: 0, totalItems: 0 });
   const [form, setForm] = useState(INITIAL_FORM);
-  const [filters, setFilters] = useState({ status: "", page: 1, size: 10 });
+  const [filters, setFilters] = useState({ status: "", ticketType: "", page: 1, size: 10 });
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextFilters = filters) {
@@ -49,6 +49,20 @@ export default function App() {
       const data = await createOrder({ ...form, eventId: Number(form.eventId), quantity: Number(form.quantity) });
       setBanner({ type: "ok", text: `Đã tạo đơn #${data.order.id}` });
       setForm(INITIAL_FORM);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleCancel(order) {
+    if (!window.confirm(`Bạn có chắc muốn huỷ đơn #${order.id}?`)) {
+      return;
+    }
+
+    try {
+      await cancelOrder(order.id);
+      setBanner({ type: "ok", text: `Đã huỷ đơn #${order.id}` });
       await refreshList();
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -103,6 +117,11 @@ export default function App() {
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
+          <select value={filters.ticketType} onChange={(e) => changeFilter("ticketType", e.target.value)}>
+            <option value="">Tất cả loại vé</option>
+            <option value="STANDARD">STANDARD</option>
+            <option value="VIP">VIP</option>
+          </select>
           <label>
             Số đơn mỗi trang{" "}
             <select value={filters.size} onChange={(e) => changeFilter("size", Number(e.target.value))}>
@@ -115,7 +134,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Sự kiện</th><th>Ngày</th><th>Khách</th><th>Loại vé</th><th>Số vé</th><th>Tạm tính</th><th>Trạng thái</th>
+              <th>ID</th><th>Sự kiện</th><th>Ngày</th><th>Khách</th><th>Loại vé</th><th>Số vé</th><th>Tạm tính</th><th>Trạng thái</th><th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -129,6 +148,15 @@ export default function App() {
                 <td>{order.quantity}</td>
                 <td>{money(order.ticketAmount + order.addedFee)}</td>
                 <td>{STATUS_LABELS[order.status] || order.status}</td>
+                <td>
+                  <button
+                    className="secondary"
+                    disabled={order.status !== "PENDING" && !(order.status === "PAID" && order.event?.rescheduled)}
+                    onClick={() => handleCancel(order)}
+                  >
+                    Huỷ
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
