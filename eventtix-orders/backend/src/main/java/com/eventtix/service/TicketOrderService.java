@@ -12,6 +12,7 @@ import com.eventtix.repository.TicketAdditionRepository;
 import com.eventtix.repository.TicketOrderRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +32,9 @@ public class TicketOrderService {
   private static final int MAX_ADDITIONS_PER_ORDER = 2;
   private static final int FULL_PRICE_TICKETS_PER_ADDITION = 2;
   private static final int DISCOUNTED_TICKET_PERCENT = 85;
+  private static final String DISCOUNT_CODE = "TIX10";
+  private static final int DISCOUNT_PERCENT = 10;
+  private static final int MAX_DISCOUNT = 150_000;
   private static final List<OrderStatus> HOLDING_STATUSES = List.of(OrderStatus.PENDING, OrderStatus.PAID);
 
   private final TicketOrderRepository orderRepository;
@@ -144,6 +148,89 @@ public class TicketOrderService {
 
     order.setStatus(OrderStatus.CANCELLED);
     return orderRepository.save(order);
+  }
+
+  public TicketOrder payOrder(Long orderId, JsonNode request) {
+    TicketOrder order = orderRepository.findById(orderId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Order not found"));
+    if (order.getStatus() != OrderStatus.PENDING) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only pending orders can be paid");
+    }
+    if (order.getEvent().getEventDate().isBefore(getToday())) {
+      throw new ApiException(HttpStatus.CONFLICT, "The event is already over");
+    }
+
+    String discountCode = null;
+    if (request != null) {
+      if (!request.isObject()) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid payment request");
+      }
+      JsonNode discountCodeNode = request.get("discountCode");
+      if (discountCodeNode != null && !discountCodeNode.isNull()) {
+        if (!discountCodeNode.isTextual()) {
+          throw new ApiException(HttpStatus.BAD_REQUEST, "discountCode must be TIX10 or empty");
+        }
+        String requestedCode = discountCodeNode.textValue();
+        if (!requestedCode.isEmpty()) {
+          if (!DISCOUNT_CODE.equals(requestedCode)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid discount code");
+          }
+          if (order.getQuantity() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TIX10 requires at least 2 tickets");
+          }
+          discountCode = requestedCode;
+        }
+      }
+    }
+
+    int subtotal = order.getTicketAmount() + order.getAddedFee();
+    int discount = discountCode == null
+        ? 0
+        : (int) Math.min((long) subtotal * DISCOUNT_PERCENT / 100, MAX_DISCOUNT);
+    order.setDiscountCode(discountCode);
+    order.setDiscount(discount);
+    order.setFinalAmount(subtotal - discount);
+    order.setPaidDate(getToday());
+    order.setStatus(OrderStatus.PAID);
+    return orderRepository.save(order);
+  }
+
+  @Transactional(readOnly = true)
+  public Map<String, Object> getSalesReport(String fromValue, String toValue) {
+    LocalDate fromDate = parseReportDate(fromValue, "from");
+    LocalDate toDate = parseReportDate(toValue, "to");
+    if (fromDate.isAfter(toDate)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "from must be on or before to");
+    }
+
+    List<TicketOrder> paidOrders = orderRepository.findByStatusAndPaidDateBetweenOrderByIdAsc(
+        OrderStatus.PAID, fromDate, toDate);
+    long discountedOrders = paidOrders.stream().filter(order -> order.getDiscount() > 0).count();
+    long totalOrders = paidOrders.size();
+    int discountUsageRate = totalOrders == 0
+        ? 0
+        : (int) Math.round((double) discountedOrders * 100 / totalOrders);
+    long totalRevenue = paidOrders.stream().mapToLong(TicketOrder::getFinalAmount).sum();
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("from", fromDate);
+    result.put("to", toDate);
+    result.put("totalOrders", totalOrders);
+    result.put("discountedOrders", discountedOrders);
+    result.put("discountUsageRate", discountUsageRate);
+    result.put("totalRevenue", totalRevenue);
+    return result;
+  }
+
+  private LocalDate parseReportDate(String value, String fieldName) {
+    if (value == null || value.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " is required in YYYY-MM-DD format");
+    }
+    try {
+      return LocalDate.parse(value);
+    } catch (DateTimeParseException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " must be a valid YYYY-MM-DD date");
+    }
   }
 
   @Transactional(readOnly = true)

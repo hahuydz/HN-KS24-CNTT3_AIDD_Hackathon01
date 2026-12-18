@@ -7,6 +7,8 @@ import {
   fetchHealth,
   fetchOrderDetails,
   fetchOrders,
+  fetchSalesReport,
+  payOrder,
 } from "./api/ordersApi";
 
 const INITIAL_FORM = {
@@ -34,6 +36,9 @@ export default function App() {
   const [additionQuantities, setAdditionQuantities] = useState({});
   const [historyByOrder, setHistoryByOrder] = useState({});
   const [expandedHistory, setExpandedHistory] = useState({});
+  const [discountCodes, setDiscountCodes] = useState({});
+  const [reportFilters, setReportFilters] = useState({ from: "", to: "" });
+  const [salesReport, setSalesReport] = useState(null);
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextFilters = filters) {
@@ -104,6 +109,29 @@ export default function App() {
       const data = await fetchOrderDetails(orderId);
       setHistoryByOrder((current) => ({ ...current, [orderId]: data.history }));
       setExpandedHistory((current) => ({ ...current, [orderId]: true }));
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handlePay(event, order) {
+    event.preventDefault();
+    try {
+      const discountCode = discountCodes[order.id] ?? "";
+      await payOrder(order.id, discountCode);
+      setBanner({ type: "ok", text: `Đã thanh toán đơn #${order.id}` });
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleSalesReport(event) {
+    event.preventDefault();
+    try {
+      const report = await fetchSalesReport(reportFilters);
+      setSalesReport(report);
+      setBanner(null);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -210,6 +238,23 @@ export default function App() {
                       Thêm vé
                     </button>
                   </form>
+                  <form className="addition-form" onSubmit={(event) => handlePay(event, order)}>
+                    <input
+                      aria-label={`Mã giảm giá cho đơn ${order.id}`}
+                      placeholder="Mã giảm giá"
+                      value={discountCodes[order.id] ?? ""}
+                      disabled={order.status !== "PENDING" || order.event?.eventDate < today}
+                      onChange={(event) =>
+                        setDiscountCodes((current) => ({ ...current, [order.id]: event.target.value }))
+                      }
+                    />
+                    <button
+                      type="submit"
+                      disabled={order.status !== "PENDING" || order.event?.eventDate < today}
+                    >
+                      Thanh toán
+                    </button>
+                  </form>
                   <button className="secondary" onClick={() => handleToggleHistory(order.id)}>
                     {expandedHistory[order.id] ? "Ẩn lịch sử" : "Lịch sử"}
                   </button>
@@ -248,6 +293,39 @@ export default function App() {
             Trang sau
           </button>
         </div>
+      </div>
+
+      <div className="card">
+        <h3>Báo cáo bán vé</h3>
+        <form className="filter-row report-form" onSubmit={handleSalesReport}>
+          <label>
+            Từ ngày{" "}
+            <input
+              type="date"
+              required
+              value={reportFilters.from}
+              onChange={(event) => setReportFilters((current) => ({ ...current, from: event.target.value }))}
+            />
+          </label>
+          <label>
+            Đến ngày{" "}
+            <input
+              type="date"
+              required
+              value={reportFilters.to}
+              onChange={(event) => setReportFilters((current) => ({ ...current, to: event.target.value }))}
+            />
+          </label>
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {salesReport && (
+          <div className="report-summary">
+            <span>Khoảng ngày: {salesReport.from} – {salesReport.to}</span>
+            <span>Đơn đã thanh toán: {salesReport.totalOrders}</span>
+            <span>Đơn dùng mã: {salesReport.discountedOrders} ({salesReport.discountUsageRate}%)</span>
+            <span>Doanh thu: {money(salesReport.totalRevenue)}</span>
+          </div>
+        )}
       </div>
     </div>
   );

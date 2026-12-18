@@ -41,7 +41,10 @@ button {
 button.secondary { background: #475569; margin-right: 4px; }
 .addition-form { display: flex; gap: 4px; margin-bottom: 6px; }
 .addition-form input { width: 52px; min-width: 0; }
+.addition-form input[placeholder] { width: 105px; }
 .addition-history { margin: 0; padding-left: 20px; }
+.report-form { align-items: end; flex-wrap: wrap; }
+.report-summary { display: flex; flex-wrap: wrap; gap: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 th { background: #f1f5f9; }

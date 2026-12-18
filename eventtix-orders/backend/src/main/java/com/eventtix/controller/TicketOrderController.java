@@ -38,6 +38,12 @@ public class TicketOrderController {
     return Map.of("order", orderService.cancelOrder(id));
   }
 
+  @PostMapping("/{id}/pay")
+  public Map<String, TicketOrder> payOrder(
+      @PathVariable Long id, @RequestBody(required = false) JsonNode request) {
+    return Map.of("order", orderService.payOrder(id, request));
+  }
+
   @GetMapping("/{id}")
   public Map<String, Object> getOrder(@PathVariable Long id) {
     return orderService.getOrderDetails(id);
