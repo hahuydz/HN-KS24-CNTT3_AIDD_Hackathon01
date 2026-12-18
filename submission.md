@@ -1,80 +1,74 @@
 # PHIẾU NỘP BÀI – HACKATHON 01
 
-- **Mã đề:** 11
-- **Họ và tên:**
-- **Lớp:**
-- **Link repository GitHub:**
-- **Hệ điều hành:** (Windows / macOS)
-- **Phiên bản Java, Node.js:**
+## 1. Thông tin sinh viên & repository
 
----
+- **Họ và tên:** Hà Quang Huy
+- **Mã sinh viên:** B24DTCN112
+- **Lớp:** CNTT3 (K24)
+- **Repository:** https://github.com/hahuydz/HN-KS24-CNTT3_AIDD_Hackathon01
+- **Môi trường:** Java 17.0.19, Spring Boot 3.3.5 (Gradle 8.10.2), MySQL 8, React + Vite 5.4.21, Node.js v24.21.0
+- **Mốc ngày cố định:** `EVENTTIX_TODAY=2026-12-19`
 
-## 1. Tài liệu chuẩn bị trước khi giao việc cho agent (mục 4.5)
+## 2. Tài liệu chuẩn bị
 
-Ghi đường dẫn các tệp quy ước dự án, đặc tả và kế hoạch trong repository (giảng viên chấm trực tiếp trên các tệp này). Ghi rõ tệp và mục chứa quyết định của bạn về hoàn vé khi sự kiện đổi giờ (mục 4.3):
+- `AGENTS.md`
+- `docs/spec.md`
+- `docs/plan.md`
 
-```text
-(Ghi tại đây)
-```
+## 3. Bằng chứng chạy và kiểm thử thực tế
 
----
+### 4.1 – Phân trang, lọc vé, huỷ đơn
 
-## 2. Bằng chứng chạy thật – mục 4.1 (Phân trang, lọc loại vé, huỷ đơn)
+- `GET /api/orders?page=1&size=5`: phân trang trả về đúng.
+- `GET /api/orders?ticketType=VIP&page=1&size=5`: lọc đúng đơn vé VIP.
+- `POST /api/orders/999/cancel`: HTTP `404`, `{"error":"Order not found"}`.
 
-Ghi đầu vào và kết quả chạy thật: ca thành công và ca lỗi (VD: trang cuối với `size=5`, `page=0`, loại vé sai, huỷ đơn còn dưới 3 ngày, huỷ đơn không tồn tại).
+### 4.2 – Thêm vé và lịch sử
 
-```shell
-(Lệnh hoặc thao tác đã chạy)
-```
+- `POST /api/orders/7/add-tickets` với `{"addedTickets":4}`: HTTP `409`, `{"error":"Only pending orders can have tickets added"}`.
+- Đơn #1 (`PENDING`) đã lưu lịch sử thêm vé: `addCount: 1`, `addedFee: 855000`, `quantity: 7`.
 
-```text
-(Kết quả)
-```
+### 4.3 – Báo cáo doanh thu
 
----
+- `GET /api/reports/sales?from=2026-12-01&to=2026-12-31` trả:
+  `{"from":"2026-12-01","to":"2026-12-31","totalOrders":11,"discountedOrders":6,"discountUsageRate":55,"totalRevenue":13845000}`.
+- Đã kiểm thử giao diện tại `http://localhost:5173`; cả ba chức năng trên hoạt động đúng.
 
-## 3. Bằng chứng chạy thật – mục 4.2 (Thêm vé và lịch sử)
+## 4. Build Frontend
 
-Ghi các ca: thêm 1–2 vé, thêm từ 3 vé, vượt sức chứa, vừa đủ sức chứa, thêm vé lần 3, số vé thêm sai, sự kiện diễn ra hôm nay, xem lịch sử.
+Chạy `npm run build` trong `eventtix-orders/frontend`: thành công (`built in 210ms`).
 
-```shell
-(Lệnh hoặc thao tác đã chạy)
-```
+## 5. Phản biện `sample-agent.diff` – ba lỗi nghiệp vụ
 
-```text
-(Kết quả)
-```
-
----
-
-## 4. Bằng chứng chạy thật – mục 4.3 (Thanh toán và báo cáo)
-
-Ghi các ca: thanh toán không mã, dùng `TIX10`, giảm chạm mức tối đa, mã sai, `TIX10` cho đơn 1 vé, thanh toán đơn đã huỷ, huỷ đơn của sự kiện đổi giờ (theo quyết định của bạn), báo cáo một khoảng ngày, báo cáo sai tham số.
-
-```shell
-(Lệnh hoặc thao tác đã chạy)
-```
-
-```text
-(Kết quả)
-```
-
----
-
-## 5. Phản biện mã agent – mục 4.4 (`sample-agent.diff`)
-
-| STT | Đoạn mã lỗi | Hậu quả khi chạy thật (ví dụ bằng dữ liệu mẫu) | Cách sửa đúng |
+| STT | Lỗi | Hậu quả | Cách sửa |
 |---|---|---|---|
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
+| 1 | `listOrders`: `Math.ceil(totalItems / size)` | Phép chia nguyên xảy ra trước khi làm tròn; ví dụ 22 đơn, `size=5` chỉ cho 4 trang thay vì 5. | Dùng `Math.ceil((double) totalItems / size)`. |
+| 2 | `cancelOrder`: `orderRepository.findById(orderId).get()` | Đơn không tồn tại (ví dụ `id=999`) gây `NoSuchElementException` và HTTP 500. | Dùng `findOrder(orderId)` để trả HTTP 404. |
+| 3 | `addTickets`: `fee -= ticketPrice * ADDED_TICKET_DISCOUNT_PERCENT / 100` | Chỉ giảm 15% giá một vé, không giảm cho mọi vé từ vé thứ 3 trở đi. Đơn #7 giá 500.000, thêm 4 vé: giảm sai 75.000, phí 1.925.000 thay vì giảm 150.000, phí 1.850.000. | Nhân mức giảm với `discountedTickets = Math.max(0, addedTickets - FULL_PRICE_ADDED_TICKETS)`. |
 
----
+## 6. Phạm vi thay đổi và kiểm chứng Git
 
-## 6. Git, phạm vi sửa và build (mục 4.5)
-
-Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `git status` và `npm run build` (trong `frontend/`). Ghi 1–2 câu nhận xét: có tệp nào bị sửa ngoài phạm vi không.
+Lệnh: `git --no-pager diff --stat $(git rev-list --max-parents=0 HEAD) HEAD`
 
 ```text
-(Dán kết quả tại đây)
+.idea/.gitignore                                   |  10 +
+.idea/misc.xml                                     |   6 +
+.idea/modules.xml                                  |   8 +
+.idea/starter-kit.iml                              |   9 +
+.idea/vcs.xml                                      |   6 +
+AGENTS.md                                          |  65 ++++++
+docs/plan.md                                       | 171 +++++++++++++++
+docs/spec.md                                       | 192 +++++++++++++++++
+.../eventtix/controller/SalesReportController.java |  25 +++
+.../eventtix/controller/TicketOrderController.java |  29 ++-
+.../java/com/eventtix/model/TicketAddition.java    |  55 +++++
+.../repository/TicketAdditionRepository.java       |   9 +
+.../eventtix/repository/TicketOrderRepository.java |   4 +
+.../com/eventtix/service/TicketOrderService.java   | 233 ++++++++++++++++++++-
+eventtix-orders/frontend/src/App.jsx               | 190 ++++++++++++++++-
+eventtix-orders/frontend/src/api/ordersApi.js      |  40 +++-
+eventtix-orders/frontend/src/styles.css            |   6 +
+17 files changed, 1043 insertions(+), 15 deletions(-)
 ```
+
+Không sửa `.env` hoặc `sample-agent.diff`; các chức năng cũ được giữ nguyên. Phạm vi thay đổi được thống kê ở trên.
