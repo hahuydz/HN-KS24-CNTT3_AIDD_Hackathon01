@@ -3,6 +3,7 @@ package com.eventtix.controller;
 import com.eventtix.dto.CreateOrderRequest;
 import com.eventtix.model.TicketOrder;
 import com.eventtix.service.TicketOrderService;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -35,5 +36,15 @@ public class TicketOrderController {
   @PostMapping("/{id}/cancel")
   public Map<String, TicketOrder> cancelOrder(@PathVariable Long id) {
     return Map.of("order", orderService.cancelOrder(id));
+  }
+
+  @GetMapping("/{id}")
+  public Map<String, Object> getOrder(@PathVariable Long id) {
+    return orderService.getOrderDetails(id);
+  }
+
+  @PostMapping("/{id}/add-tickets")
+  public Map<String, Object> addTickets(@PathVariable Long id, @RequestBody(required = false) JsonNode request) {
+    return orderService.addTickets(id, request);
   }
 }

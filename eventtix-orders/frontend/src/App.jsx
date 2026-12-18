@@ -1,5 +1,13 @@
-import { useEffect, useState } from "react";
-import { cancelOrder, createOrder, fetchEvents, fetchHealth, fetchOrders } from "./api/ordersApi";
+import { Fragment, useEffect, useState } from "react";
+import {
+  addTickets,
+  cancelOrder,
+  createOrder,
+  fetchEvents,
+  fetchHealth,
+  fetchOrderDetails,
+  fetchOrders,
+} from "./api/ordersApi";
 
 const INITIAL_FORM = {
   eventId: "1",
@@ -23,6 +31,9 @@ export default function App() {
   const [paging, setPaging] = useState({ page: 1, totalPages: 0, totalItems: 0 });
   const [form, setForm] = useState(INITIAL_FORM);
   const [filters, setFilters] = useState({ status: "", ticketType: "", page: 1, size: 10 });
+  const [additionQuantities, setAdditionQuantities] = useState({});
+  const [historyByOrder, setHistoryByOrder] = useState({});
+  const [expandedHistory, setExpandedHistory] = useState({});
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextFilters = filters) {
@@ -64,6 +75,35 @@ export default function App() {
       await cancelOrder(order.id);
       setBanner({ type: "ok", text: `Đã huỷ đơn #${order.id}` });
       await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleAddTickets(event, order) {
+    event.preventDefault();
+    try {
+      const addedTickets = Number(additionQuantities[order.id] ?? 1);
+      const data = await addTickets(order.id, addedTickets);
+      setHistoryByOrder((current) => ({ ...current, [order.id]: data.history }));
+      setExpandedHistory((current) => ({ ...current, [order.id]: true }));
+      setBanner({ type: "ok", text: `Đã thêm ${addedTickets} vé vào đơn #${order.id}, phí ${money(data.fee)}` });
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleToggleHistory(orderId) {
+    if (expandedHistory[orderId]) {
+      setExpandedHistory((current) => ({ ...current, [orderId]: false }));
+      return;
+    }
+
+    try {
+      const data = await fetchOrderDetails(orderId);
+      setHistoryByOrder((current) => ({ ...current, [orderId]: data.history }));
+      setExpandedHistory((current) => ({ ...current, [orderId]: true }));
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
@@ -139,6 +179,7 @@ export default function App() {
           </thead>
           <tbody>
             {orders.map((order) => (
+              <Fragment key={order.id}>
               <tr key={order.id}>
                 <td>{order.id}</td>
                 <td>{order.event?.name}</td>
@@ -149,15 +190,50 @@ export default function App() {
                 <td>{money(order.ticketAmount + order.addedFee)}</td>
                 <td>{STATUS_LABELS[order.status] || order.status}</td>
                 <td>
-                  <button
-                    className="secondary"
-                    disabled={order.status !== "PENDING" && !(order.status === "PAID" && order.event?.rescheduled)}
-                    onClick={() => handleCancel(order)}
-                  >
-                    Huỷ
+                  <form className="addition-form" onSubmit={(event) => handleAddTickets(event, order)}>
+                    <input
+                      aria-label={`Số vé thêm cho đơn ${order.id}`}
+                      type="number"
+                      min="1"
+                      max="6"
+                      step="1"
+                      disabled={order.status !== "PENDING" || order.addCount >= 2 || order.event?.eventDate <= today}
+                      value={additionQuantities[order.id] ?? 1}
+                      onChange={(event) =>
+                        setAdditionQuantities((current) => ({ ...current, [order.id]: event.target.value }))
+                      }
+                    />
+                    <button
+                      type="submit"
+                      disabled={order.status !== "PENDING" || order.addCount >= 2 || order.event?.eventDate <= today}
+                    >
+                      Thêm vé
+                    </button>
+                  </form>
+                  <button className="secondary" onClick={() => handleToggleHistory(order.id)}>
+                    {expandedHistory[order.id] ? "Ẩn lịch sử" : "Lịch sử"}
                   </button>
                 </td>
               </tr>
+              {expandedHistory[order.id] && (
+                <tr key={`${order.id}-history`}>
+                  <td colSpan="9">
+                    {historyByOrder[order.id]?.length ? (
+                      <ul className="addition-history">
+                        {historyByOrder[order.id].map((addition) => (
+                          <li key={addition.id}>
+                            {addition.addedDate}: {addition.previousQuantity} → {addition.newQuantity} vé
+                            (thêm {addition.addedTickets}), phí {money(addition.fee)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span>Đơn chưa có lịch sử thêm vé.</span>
+                    )}
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
